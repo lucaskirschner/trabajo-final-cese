@@ -413,7 +413,7 @@ void rs485Task(void *argument)
 {
   /* USER CODE BEGIN rs485Task */
   /* Infinite loop */
-  //app_rs485_task(argument);
+  app_rs485_task(argument);
   for(;;)
   {
 	  osDelay(10);

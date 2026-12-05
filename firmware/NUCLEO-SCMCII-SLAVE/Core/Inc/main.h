@@ -57,6 +57,10 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
+#define USER_BUTTON_Pin GPIO_PIN_13
+#define USER_BUTTON_GPIO_Port GPIOC
+#define YE_LED_Pin GPIO_PIN_4
+#define YE_LED_GPIO_Port GPIOF
 #define RS485_RO_Pin GPIO_PIN_6
 #define RS485_RO_GPIO_Port GPIOF
 #define RS485_DI_Pin GPIO_PIN_7
@@ -70,12 +74,16 @@ void Error_Handler(void);
 #define INT_EXTI_IRQn EXTI0_IRQn
 #define TP1_Pin GPIO_PIN_3
 #define TP1_GPIO_Port GPIOA
+#define GR_LED_Pin GPIO_PIN_0
+#define GR_LED_GPIO_Port GPIOB
 #define OUT_EN_Pin GPIO_PIN_9
 #define OUT_EN_GPIO_Port GPIOE
 #define SPI1_CS_VNI_Pin GPIO_PIN_14
 #define SPI1_CS_VNI_GPIO_Port GPIOD
 #define SPI1_CS_CLT_Pin GPIO_PIN_15
 #define SPI1_CS_CLT_GPIO_Port GPIOD
+#define RE_LED_Pin GPIO_PIN_4
+#define RE_LED_GPIO_Port GPIOG
 #define SPI3_CS_Pin GPIO_PIN_15
 #define SPI3_CS_GPIO_Port GPIOA
 #define WAKE_Pin GPIO_PIN_2

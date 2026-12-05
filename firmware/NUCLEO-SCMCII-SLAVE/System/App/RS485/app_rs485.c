@@ -93,6 +93,29 @@
 /* ============================ Local Macros =============================== */
 
 /**
+ * @brief Enable or disable RS485 application diagnostic printing.
+ *
+ * @details
+ * Set to 1u to enable diagnostic messages through the debug console.
+ * Set to 0u to disable all diagnostic printing at compile time.
+ *
+ * Fault reporting through rs485FaultHandle remains active regardless of
+ * this configuration.
+ */
+#ifndef APP_RS485_DEBUG_ENABLE
+#define APP_RS485_DEBUG_ENABLE             0u
+#endif
+
+/**
+ * @brief Conditionally print RS485 application diagnostic messages.
+ */
+#if (APP_RS485_DEBUG_ENABLE != 0u)
+#define APP_RS485_DEBUG_PRINTF(...)        printf(__VA_ARGS__)
+#else
+#define APP_RS485_DEBUG_PRINTF(...)        ((void)0)
+#endif
+
+/**
  * @brief Delay before retrying RS485 initialization after a failure.
  */
 #define APP_RS485_INIT_RETRY_DELAY_MS      ((uint32_t)1000u)
@@ -218,7 +241,7 @@ void app_rs485_task(
          */
         if (g_ctx.initialized == false)
         {
-            printf(
+            APP_RS485_DEBUG_PRINTF(
                 "[APP_RS485] init start\r\n");
 
             rs485_status = rs485_init(
@@ -239,7 +262,8 @@ void app_rs485_task(
             {
                 g_ctx.initialized = true;
 
-                printf("[APP_RS485] init complete\r\n");
+                APP_RS485_DEBUG_PRINTF(
+                    "[APP_RS485] init complete\r\n");
             }
             else
             {
@@ -250,7 +274,7 @@ void app_rs485_task(
                 app_rs485_report_fault(
                     rs485_status);
 
-                printf(
+                APP_RS485_DEBUG_PRINTF(
                     "[APP_RS485] init failed: %d\r\n",
                     (int)rs485_status);
 
@@ -314,7 +338,7 @@ void app_rs485_task(
             {
                 g_ctx.tx_active = false;
 
-                printf(
+                APP_RS485_DEBUG_PRINTF(
                     "[APP_RS485] TX complete: "
                     "0x%02X '%c'\r\n",
                     g_ctx.tx_data,
@@ -360,7 +384,7 @@ void app_rs485_task(
                 app_rs485_report_fault(
                     rs485_status);
 
-                printf(
+                APP_RS485_DEBUG_PRINTF(
                     "[APP_RS485] RX start failed: %d\r\n",
                     (int)rs485_status);
             }
@@ -595,7 +619,7 @@ static void app_rs485_process_rx(void)
         app_rs485_report_fault(
             rs485_status);
 
-        printf(
+        APP_RS485_DEBUG_PRINTF(
             "[APP_RS485] RX error: %d\r\n",
             (int)rs485_status);
 
@@ -626,7 +650,7 @@ static void app_rs485_process_rx(void)
     }
     else
     {
-        printf(
+        APP_RS485_DEBUG_PRINTF(
             "[APP_RS485] RX: 0x%02X '%c'\r\n",
             data,
             ((data >= 0x20u) &&
@@ -658,7 +682,7 @@ static void app_rs485_process_error(void)
         rs485FaultHandle,
         APP_RS485_FAULT_HW_ERROR);
 
-    printf(
+    APP_RS485_DEBUG_PRINTF(
         "[APP_RS485] UART error: 0x%08lX\r\n",
         (unsigned long)g_ctx.last_uart_error);
 
@@ -720,7 +744,7 @@ static bool app_rs485_start_next_tx(void)
             app_rs485_report_fault(
                 rs485_status);
 
-            printf(
+            APP_RS485_DEBUG_PRINTF(
                 "[APP_RS485] RX abort failed: %d\r\n",
                 (int)rs485_status);
 
@@ -763,7 +787,7 @@ static bool app_rs485_start_next_tx(void)
         app_rs485_report_fault(
             rs485_status);
 
-        printf(
+        APP_RS485_DEBUG_PRINTF(
             "[APP_RS485] TX start failed: %d\r\n",
             (int)rs485_status);
 
@@ -776,7 +800,7 @@ static bool app_rs485_start_next_tx(void)
      */
     g_ctx.tx_active = true;
 
-    printf(
+    APP_RS485_DEBUG_PRINTF(
         "[APP_RS485] TX start: 0x%02X '%c'\r\n",
         data,
         ((data >= 0x20u) &&

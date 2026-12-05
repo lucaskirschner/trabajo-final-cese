@@ -66,6 +66,8 @@ void Error_Handler(void);
 #define SPI2_CS_CLT_GPIO_Port GPIOB
 #define SPI2_CS_VNI_Pin GPIO_PIN_2
 #define SPI2_CS_VNI_GPIO_Port GPIOB
+#define USER_BUTTON_Pin GPIO_PIN_14
+#define USER_BUTTON_GPIO_Port GPIOB
 #define TP1_Pin GPIO_PIN_8
 #define TP1_GPIO_Port GPIOA
 #define RS485_RE_Pin GPIO_PIN_9
@@ -80,6 +82,12 @@ void Error_Handler(void);
 #define SPI3_CS_GPIO_Port GPIOA
 #define WAKE_Pin GPIO_PIN_2
 #define WAKE_GPIO_Port GPIOD
+#define GR_LED_Pin GPIO_PIN_4
+#define GR_LED_GPIO_Port GPIOB
+#define YE_LED_Pin GPIO_PIN_5
+#define YE_LED_GPIO_Port GPIOB
+#define RE_LED_Pin GPIO_PIN_8
+#define RE_LED_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
 

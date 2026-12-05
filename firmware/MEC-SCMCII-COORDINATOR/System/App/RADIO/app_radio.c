@@ -101,6 +101,19 @@
 /* ============================ Local Macros =============================== */
 
 /**
+ * @brief Enable radio debug console output (0: disabled, 1: enabled).
+ */
+#ifndef APP_RADIO_DEBUG_ENABLE
+#define APP_RADIO_DEBUG_ENABLE               0u
+#endif
+
+#if APP_RADIO_DEBUG_ENABLE
+#define APP_RADIO_PRINTF(...)                printf(__VA_ARGS__)
+#else
+#define APP_RADIO_PRINTF(...)                ((void)0)
+#endif
+
+/**
  * @brief Fixed IEEE 802.15.4 PAN identifier.
  */
 #define APP_RADIO_PAN_ID                     ((uint16_t)0x1234u)
@@ -322,15 +335,15 @@ void app_radio_task(void * argument)
 
     app_radio_init();
 
-    printf("[APP_RADIO] role: %s\r\n",
+    APP_RADIO_PRINTF("[APP_RADIO] role: %s\r\n",
            (app_radio_cfg.role == APP_RADIO_ROLE_PAN_COORDINATOR) ?
            "PAN_COORDINATOR" :
            "DEVICE");
 
-    printf("[APP_RADIO] short address: 0x%04X\r\n",
+    APP_RADIO_PRINTF("[APP_RADIO] short address: 0x%04X\r\n",
            app_radio_cfg.short_address);
 
-    printf("[APP_RADIO] INT initial level: %lu\r\n",
+    APP_RADIO_PRINTF("[APP_RADIO] INT initial level: %lu\r\n",
            (uint32_t)HAL_GPIO_ReadPin(INT_GPIO_Port, INT_Pin));
 
     for (;;)
@@ -478,7 +491,7 @@ static void app_radio_init(void)
     mrf24j40_status_t radio_status;
     uint32_t fault_flags;
 
-    printf("[APP_RADIO] init start\r\n");
+    APP_RADIO_PRINTF("[APP_RADIO] init start\r\n");
 
     radio_status = mrf24j40_init();
 
@@ -491,13 +504,13 @@ static void app_radio_init(void)
             (void)osEventFlagsSet(radioFaultHandle, fault_flags);
         }
 
-        printf("[APP_RADIO] mrf24j40 init failed: %d\r\n",
+        APP_RADIO_PRINTF("[APP_RADIO] mrf24j40 init failed: %d\r\n",
                (int)radio_status);
 
         return;
     }
 
-    printf("[APP_RADIO] mrf24j40 initialized\r\n");
+    APP_RADIO_PRINTF("[APP_RADIO] mrf24j40 initialized\r\n");
 
     if (app_radio_cfg.role == APP_RADIO_ROLE_PAN_COORDINATOR)
     {
@@ -519,13 +532,13 @@ static void app_radio_init(void)
             (void)osEventFlagsSet(radioFaultHandle, fault_flags);
         }
 
-        printf("[APP_RADIO] role configuration failed: %d\r\n",
+        APP_RADIO_PRINTF("[APP_RADIO] role configuration failed: %d\r\n",
                (int)radio_status);
 
         return;
     }
 
-    printf("[APP_RADIO] role configured\r\n");
+    APP_RADIO_PRINTF("[APP_RADIO] role configured\r\n");
 
     radio_status = mrf24j40_set_pan_id(app_radio_cfg.pan_id);
 
@@ -538,7 +551,7 @@ static void app_radio_init(void)
             (void)osEventFlagsSet(radioFaultHandle, fault_flags);
         }
 
-        printf("[APP_RADIO] PAN ID configuration failed: %d\r\n",
+        APP_RADIO_PRINTF("[APP_RADIO] PAN ID configuration failed: %d\r\n",
                (int)radio_status);
 
         return;
@@ -556,7 +569,7 @@ static void app_radio_init(void)
             (void)osEventFlagsSet(radioFaultHandle, fault_flags);
         }
 
-        printf("[APP_RADIO] short address configuration failed: %d\r\n",
+        APP_RADIO_PRINTF("[APP_RADIO] short address configuration failed: %d\r\n",
                (int)radio_status);
 
         return;
@@ -573,7 +586,7 @@ static void app_radio_init(void)
             (void)osEventFlagsSet(radioFaultHandle, fault_flags);
         }
 
-        printf("[APP_RADIO] extended address configuration failed: %d\r\n",
+        APP_RADIO_PRINTF("[APP_RADIO] extended address configuration failed: %d\r\n",
                (int)radio_status);
 
         return;
@@ -581,7 +594,7 @@ static void app_radio_init(void)
 
     app_radio_verify_register_readback();
 
-    printf("[APP_RADIO] init complete\r\n");
+    APP_RADIO_PRINTF("[APP_RADIO] init complete\r\n");
 }
 
 /**
@@ -597,14 +610,14 @@ static void app_radio_verify_register_readback(void)
 
     if (port_status == MRF24J40_PORT_OK)
     {
-        printf("[APP_RADIO] INTCON read: 0x%02X expected: 0x%02X %s\r\n",
+        APP_RADIO_PRINTF("[APP_RADIO] INTCON read: 0x%02X expected: 0x%02X %s\r\n",
                reg_value,
                APP_RADIO_EXPECTED_INTCON,
                (reg_value == APP_RADIO_EXPECTED_INTCON) ? "OK" : "FAIL");
     }
     else
     {
-        printf("[APP_RADIO] INTCON read failed: %d\r\n",
+        APP_RADIO_PRINTF("[APP_RADIO] INTCON read failed: %d\r\n",
                (int)port_status);
     }
 
@@ -612,14 +625,14 @@ static void app_radio_verify_register_readback(void)
 
     if (port_status == MRF24J40_PORT_OK)
     {
-        printf("[APP_RADIO] PANIDL read: 0x%02X expected: 0x%02X %s\r\n",
+        APP_RADIO_PRINTF("[APP_RADIO] PANIDL read: 0x%02X expected: 0x%02X %s\r\n",
                reg_value,
                APP_RADIO_EXPECTED_PANIDL,
                (reg_value == APP_RADIO_EXPECTED_PANIDL) ? "OK" : "FAIL");
     }
     else
     {
-        printf("[APP_RADIO] PANIDL read failed: %d\r\n",
+        APP_RADIO_PRINTF("[APP_RADIO] PANIDL read failed: %d\r\n",
                (int)port_status);
     }
 
@@ -627,14 +640,14 @@ static void app_radio_verify_register_readback(void)
 
     if (port_status == MRF24J40_PORT_OK)
     {
-        printf("[APP_RADIO] PANIDH read: 0x%02X expected: 0x%02X %s\r\n",
+        APP_RADIO_PRINTF("[APP_RADIO] PANIDH read: 0x%02X expected: 0x%02X %s\r\n",
                reg_value,
                APP_RADIO_EXPECTED_PANIDH,
                (reg_value == APP_RADIO_EXPECTED_PANIDH) ? "OK" : "FAIL");
     }
     else
     {
-        printf("[APP_RADIO] PANIDH read failed: %d\r\n",
+        APP_RADIO_PRINTF("[APP_RADIO] PANIDH read failed: %d\r\n",
                (int)port_status);
     }
 
@@ -645,32 +658,34 @@ static void app_radio_verify_register_readback(void)
 
     if (port_status == MRF24J40_PORT_OK)
     {
-        printf("[APP_RADIO] SADRL read: 0x%02X expected: 0x%02X %s\r\n",
+        APP_RADIO_PRINTF("[APP_RADIO] SADRL read: 0x%02X expected: 0x%02X %s\r\n",
                reg_value,
                expected_value,
                (reg_value == expected_value) ? "OK" : "FAIL");
     }
     else
     {
-        printf("[APP_RADIO] SADRL read failed: %d\r\n",
+        APP_RADIO_PRINTF("[APP_RADIO] SADRL read failed: %d\r\n",
                (int)port_status);
     }
 
     expected_value =
         (uint8_t)((app_radio_cfg.short_address >> 8u) & 0x00FFu);
 
+    (void)expected_value;
+
     port_status = mrf24j40_port_read_short(SADRH, &reg_value);
 
     if (port_status == MRF24J40_PORT_OK)
     {
-        printf("[APP_RADIO] SADRH read: 0x%02X expected: 0x%02X %s\r\n",
+        APP_RADIO_PRINTF("[APP_RADIO] SADRH read: 0x%02X expected: 0x%02X %s\r\n",
                reg_value,
                expected_value,
                (reg_value == expected_value) ? "OK" : "FAIL");
     }
     else
     {
-        printf("[APP_RADIO] SADRH read failed: %d\r\n",
+        APP_RADIO_PRINTF("[APP_RADIO] SADRH read failed: %d\r\n",
                (int)port_status);
     }
 }
@@ -756,7 +771,7 @@ static void app_radio_process_irq(void)
                 }
                 else
                 {
-                    printf("[APP_RADIO] RX src=0x%04X data=0x%02X\r\n",
+                    APP_RADIO_PRINTF("[APP_RADIO] RX src=0x%04X data=0x%02X\r\n",
                            source,
                            data);
                 }
@@ -793,12 +808,12 @@ static void app_radio_process_irq(void)
 
                 if (tx_result.success == true)
                 {
-                    printf("[APP_RADIO] TX success retries=%u\r\n",
+                    APP_RADIO_PRINTF("[APP_RADIO] TX success retries=%u\r\n",
                            tx_result.retries);
                 }
                 else if (tx_result.cca_failed == true)
                 {
-                    printf("[APP_RADIO] TX failed: CCA retries=%u\r\n",
+                    APP_RADIO_PRINTF("[APP_RADIO] TX failed: CCA retries=%u\r\n",
                            tx_result.retries);
 
                     (void)osEventFlagsSet(
@@ -808,7 +823,7 @@ static void app_radio_process_irq(void)
                 else if ((tx_result.ack_requested == true) &&
                          (tx_result.ack_received == false))
                 {
-                    printf("[APP_RADIO] TX failed: no ACK retries=%u\r\n",
+                    APP_RADIO_PRINTF("[APP_RADIO] TX failed: no ACK retries=%u\r\n",
                            tx_result.retries);
 
                     (void)osEventFlagsSet(
@@ -817,7 +832,7 @@ static void app_radio_process_irq(void)
                 }
                 else
                 {
-                    printf("[APP_RADIO] TX failed retries=%u\r\n",
+                    APP_RADIO_PRINTF("[APP_RADIO] TX failed retries=%u\r\n",
                            tx_result.retries);
 
                     (void)osEventFlagsSet(
@@ -844,7 +859,7 @@ static void app_radio_process_irq(void)
      * Diagnostic: show the physical INT level after processing the current
      * interrupt sources.
      */
-    printf("[APP_RADIO] IRQ processed, INT=%lu\r\n",
+    APP_RADIO_PRINTF("[APP_RADIO] IRQ processed, INT=%lu\r\n",
            (uint32_t)HAL_GPIO_ReadPin(INT_GPIO_Port, INT_Pin));
 
     /*
@@ -853,7 +868,7 @@ static void app_radio_process_irq(void)
      */
     if (HAL_GPIO_ReadPin(INT_GPIO_Port, INT_Pin) == GPIO_PIN_RESET)
     {
-        printf("[APP_RADIO] INT still low, reprocessing IRQ\r\n");
+        APP_RADIO_PRINTF("[APP_RADIO] INT still low, reprocessing IRQ\r\n");
 
         mrf24j40_set_interrupt_pending();
 
@@ -922,7 +937,7 @@ static void app_radio_process_tx_queue(void)
             {
                 app_radio_tx_busy = true;
 
-                printf("[APP_RADIO] TX dst=0x%04X data=0x%02X seq=%u\r\n",
+                APP_RADIO_PRINTF("[APP_RADIO] TX dst=0x%04X data=0x%02X seq=%u\r\n",
                        destination,
                        data,
                        packet.frame[APP_RADIO_FRAME_SEQUENCE_INDEX]);
@@ -1215,26 +1230,30 @@ static void app_radio_unpack_queue_message(uint32_t message,
 static void app_radio_print_packet(
     const mrf24j40_packet_t * p_packet)
 {
+#if APP_RADIO_DEBUG_ENABLE
     uint8_t i;
 
     if (p_packet != NULL)
     {
-        printf("[APP_RADIO] RX frame length: %u\r\n",
+        APP_RADIO_PRINTF("[APP_RADIO] RX frame length: %u\r\n",
                p_packet->frame_length);
 
-        printf("[APP_RADIO] RX frame: ");
+        APP_RADIO_PRINTF("[APP_RADIO] RX frame: ");
 
         for (i = 0u; i < p_packet->frame_length; i++)
         {
-            printf("%02X ", p_packet->frame[i]);
+            APP_RADIO_PRINTF("%02X ", p_packet->frame[i]);
         }
 
-        printf("\r\n");
+        APP_RADIO_PRINTF("\r\n");
 
-        printf("[APP_RADIO] LQI: 0x%02X RSSI: 0x%02X\r\n",
+        APP_RADIO_PRINTF("[APP_RADIO] LQI: 0x%02X RSSI: 0x%02X\r\n",
                p_packet->lqi,
                p_packet->rssi);
     }
+#else
+    (void)p_packet;
+#endif
 }
 
 /**
