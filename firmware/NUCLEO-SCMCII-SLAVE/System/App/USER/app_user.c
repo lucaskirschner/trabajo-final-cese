@@ -26,21 +26,14 @@
  * @file    app_user.c
  * @author  Lucas Kirschner <kirschnerlucas1@gmail.com>
  * @date    2026-05-27
- * @brief   Device integration demonstration.
+ * @brief   Device RS485 integration demonstration.
  *
  * @details
- * The local digital input image is periodically acquired and compared
- * with the last reported image. The first valid image and subsequent
- * changes are transmitted wirelessly to the coordinator.
+ * RS485 test commands received wirelessly from the coordinator trigger
+ * local generation and transmission of a predefined ASCII message
+ * through the app_rs485 public API.
  *
- * Digital output commands received from the coordinator are processed
- * through the app_dout public API.
- *
- * RS485 test commands received from the coordinator trigger local
- * generation and transmission of a predefined ASCII message through
- * the app_rs485 public API.
- *
- * Application service APIs are used for communication and digital I/O.
+ * Application service APIs are used for communication.
  * User LEDs are accessed directly through HAL.
  *
  * The NUCLEO user LEDs are active high. The green LED indicates
@@ -66,8 +59,6 @@
 #include "main.h"
 #include "app_user.h"
 #include "app_radio.h"
-#include "app_din.h"
-#include "app_dout.h"
 #include "app_rs485.h"
 #include "swo.h"
 
@@ -97,15 +88,12 @@ typedef struct
 #define APP_USER_POLL_MS            10u
 #define APP_USER_ACTIVITY_MS        300u
 #define APP_USER_FRAME_MS           500u
-#define APP_USER_BYTE_GAP_MS        20u
 
 #define APP_USER_RS485_BYTE_GAP_MS  10u
 
 #define APP_USER_SOF                0x7Eu
 #define APP_USER_ESC                0x7Du
 
-#define APP_USER_DIN                0x01u
-#define APP_USER_DOUT               0x02u
 #define APP_USER_RS485              0x03u
 
 #define APP_USER_RS485_TEST         0x01u
@@ -129,9 +117,6 @@ typedef struct
 
 static app_user_rx_t rx;
 
-static bool din_reported;
-static uint8_t din_last_reported;
-
 static bool activity;
 static uint32_t activity_start;
 
@@ -147,19 +132,11 @@ static void app_user_error(const char *operation, int status);
 
 static void app_user_activity(void);
 
-static bool app_user_send_byte(uint8_t data);
-
-static bool app_user_send_escaped(uint8_t data);
-
-static bool app_user_send(uint8_t type, uint8_t data);
-
 static bool app_user_decode(uint8_t byte, uint8_t *type, uint8_t *data);
 
 static void app_user_rs485_test(void);
 
 static void app_user_receive(void);
-
-static void app_user_poll_din(void);
 
 /* USER CODE END PFP */
 
@@ -190,49 +167,6 @@ static void app_user_activity(void)
         YE_LED_GPIO_Port,
         YE_LED_Pin,
         APP_USER_LED_ON);
-}
-
-/* Queue acceptance is not a confirmation of over-the-air delivery. */
-static bool app_user_send_byte(uint8_t data)
-{
-    app_radio_status_t status;
-
-    status = app_radio_send(
-        APP_USER_PEER_ADDRESS,
-        data);
-
-    if (status != APP_RADIO_OK)
-    {
-        app_user_error("Radio TX queue", (int)status);
-
-        return false;
-    }
-
-    osDelay(app_user_ticks(APP_USER_BYTE_GAP_MS));
-
-    return true;
-}
-
-static bool app_user_send_escaped(uint8_t data)
-{
-    if ((data == APP_USER_SOF) ||
-        (data == APP_USER_ESC))
-    {
-        return app_user_send_byte(APP_USER_ESC) &&
-               app_user_send_byte((uint8_t)(data ^ 0x20u));
-    }
-
-    return app_user_send_byte(data);
-}
-
-/* Logical frame: SOF, escaped type, escaped payload. */
-static bool app_user_send(uint8_t type, uint8_t data)
-{
-    app_user_activity();
-
-    return app_user_send_byte(APP_USER_SOF) &&
-           app_user_send_escaped(type) &&
-           app_user_send_escaped(data);
 }
 
 /* A new delimiter or a timeout discards an incomplete logical frame. */
@@ -358,13 +292,16 @@ static void app_user_rs485_test(void)
 }
 
 /**
- * @brief Process messages received from the coordinator.
+ * @brief Process RS485 test commands received from the coordinator.
  *
  * @details
- * Digital output commands update the local output image.
+ * Incoming wireless bytes are decoded into logical application frames.
  *
  * A valid RS485 test command triggers transmission of the
  * predefined message generated locally by the device.
+ *
+ * Unsupported message types and unknown RS485 commands are
+ * reported through the SWO diagnostic interface.
  */
 static void app_user_receive(void)
 {
@@ -397,24 +334,7 @@ static void app_user_receive(void)
 
     app_user_activity();
 
-    if (type == APP_USER_DOUT)
-    {
-        app_dout_status_t dout_status;
-
-        dout_status = app_dout_set_outputs(data);
-
-        if (dout_status == APP_DOUT_OK)
-        {
-            printf(
-                "[APP_USER] Remote DOUT update queued: 0x%02X\r\n",
-                (unsigned int)data);
-        }
-        else
-        {
-            app_user_error("DOUT queue", (int)dout_status);
-        }
-    }
-    else if (type == APP_USER_RS485)
+    if (type == APP_USER_RS485)
     {
         /*
          * Validate the requested RS485 operation before generating
@@ -437,95 +357,10 @@ static void app_user_receive(void)
     }
 }
 
-/**
- * @brief Monitor and report changes in the local digital input image.
- *
- * @details
- * The latest valid digital input image is retrieved through the
- * non-blocking app_din_read() public API.
- *
- * The first valid image is transmitted to establish the initial
- * synchronization between the digital inputs and outputs.
- *
- * Subsequent reports are generated only when the current image
- * differs from the last successfully queued image.
- *
- * The complete eight-bit input image is transmitted on each report.
- *
- * Transient acquisition states are ignored and retried during the
- * next application task iteration.
- *
- * The stored image is updated only after all logical frame bytes
- * have been accepted by the radio transmission queue.
- */
-static void app_user_poll_din(void)
-{
-    uint8_t image;
-
-    app_din_status_t status;
-
-    status = app_din_read(&image);
-
-    /*
-     * The digital input service may not have acquired its first
-     * valid image or its data mutex may be temporarily unavailable.
-     */
-    if ((status == APP_DIN_E_NOT_READY) ||
-        (status == APP_DIN_E_BUSY))
-    {
-        return;
-    }
-
-    if (status != APP_DIN_OK)
-    {
-        app_user_error("DIN read", (int)status);
-
-        return;
-    }
-
-    /*
-     * No transmission is required while the input image remains
-     * unchanged.
-     */
-    if (din_reported && (image == din_last_reported))
-    {
-        return;
-    }
-
-    if (!din_reported)
-    {
-        printf(
-            "[APP_USER] Initial DIN image: 0x%02X\r\n",
-            (unsigned int)image);
-    }
-    else
-    {
-        printf(
-            "[APP_USER] Local DIN changed: 0x%02X -> 0x%02X\r\n",
-            (unsigned int)din_last_reported,
-            (unsigned int)image);
-    }
-
-    /*
-     * Report the complete input image to the coordinator.
-     * If queue submission fails, the current image will be
-     * reconsidered during the next polling iteration.
-     */
-    if (app_user_send(APP_USER_DIN, image))
-    {
-        din_last_reported = image;
-        din_reported = true;
-
-        printf(
-            "[APP_USER] DIN report queued: 0x%02X\r\n",
-            (unsigned int)image);
-    }
-}
-
 /* USER CODE END 0 */
 
 /**
- * @brief User application task for the integration demonstration.
+ * @brief User application task for the RS485 integration demonstration.
  *
  * @param argument Task argument. Not used.
  */
@@ -554,29 +389,11 @@ void app_user_task(void * argument)
         GR_LED_Pin,
         APP_USER_LED_OFF);
 
-    printf("\r\n[APP_USER] Device integration demonstration\r\n");
+    printf("\r\n[APP_USER] Device RS485 integration demonstration\r\n");
 
     printf(
         "[APP_USER] Peer: 0x%04X\r\n",
         (unsigned int)APP_USER_PEER_ADDRESS);
-
-    /*
-     * Request the safe output image at application startup.
-     */
-    app_dout_status_t status;
-
-    status = app_dout_set_outputs(0x00u);
-
-    if (status != APP_DOUT_OK)
-    {
-        app_user_error("Initial DOUT queue", (int)status);
-    }
-
-    /*
-     * Force transmission of the first valid digital input image.
-     */
-    din_reported = false;
-    din_last_reported = 0x00u;
 
     /*
      * Turn on the green LED to indicate application readiness.
@@ -595,8 +412,6 @@ void app_user_task(void * argument)
         /* USER CODE BEGIN app_task */
 
         app_user_receive();
-
-        app_user_poll_din();
 
         if (activity &&
             ((uint32_t)(osKernelGetTickCount() - activity_start) >=
