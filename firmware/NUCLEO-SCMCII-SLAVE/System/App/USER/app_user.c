@@ -29,8 +29,9 @@
  * @brief   Device integration demonstration.
  *
  * @details
- * A local user button requests acquisition and wireless transmission
- * of the digital input image to the coordinator.
+ * The local digital input image is periodically acquired and compared
+ * with the last reported image. The first valid image and subsequent
+ * changes are transmitted wirelessly to the coordinator.
  *
  * Digital output commands received from the coordinator are processed
  * through the app_dout public API.
@@ -40,7 +41,11 @@
  * the app_rs485 public API.
  *
  * Application service APIs are used for communication and digital I/O.
- * User LEDs and the user button are accessed directly through HAL.
+ * User LEDs are accessed directly through HAL.
+ *
+ * The NUCLEO user LEDs are active high. The green LED indicates
+ * application readiness, the yellow LED indicates communication
+ * activity, and the red LED remains disabled during the demonstration.
  *
  * @ingroup app_user
  * @{
@@ -90,7 +95,6 @@ typedef struct
 #define APP_USER_PEER_ADDRESS       APP_RADIO_COORDINATOR_ADDRESS
 
 #define APP_USER_POLL_MS            10u
-#define APP_USER_DEBOUNCE_MS        30u
 #define APP_USER_ACTIVITY_MS        300u
 #define APP_USER_FRAME_MS           500u
 #define APP_USER_BYTE_GAP_MS        20u
@@ -107,6 +111,10 @@ typedef struct
 #define APP_USER_RS485_TEST         0x01u
 #define APP_USER_RS485_MESSAGE      "SCMCII - LINK OK"
 
+/* NUCLEO user LEDs are active high. */
+#define APP_USER_LED_ON             GPIO_PIN_SET
+#define APP_USER_LED_OFF            GPIO_PIN_RESET
+
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -121,9 +129,8 @@ typedef struct
 
 static app_user_rx_t rx;
 
-static bool button_raw;
-static bool button_stable;
-static uint32_t button_changed;
+static bool din_reported;
+static uint8_t din_last_reported;
 
 static bool activity;
 static uint32_t activity_start;
@@ -140,8 +147,6 @@ static void app_user_error(const char *operation, int status);
 
 static void app_user_activity(void);
 
-static bool app_user_button_pressed(void);
-
 static bool app_user_send_byte(uint8_t data);
 
 static bool app_user_send_escaped(uint8_t data);
@@ -154,7 +159,7 @@ static void app_user_rs485_test(void);
 
 static void app_user_receive(void);
 
-static void app_user_on_button(void);
+static void app_user_poll_din(void);
 
 /* USER CODE END PFP */
 
@@ -184,35 +189,7 @@ static void app_user_activity(void)
     HAL_GPIO_WritePin(
         YE_LED_GPIO_Port,
         YE_LED_Pin,
-        GPIO_PIN_RESET);
-}
-
-/* One event per debounced rising edge. */
-static bool app_user_button_pressed(void)
-{
-    bool raw =
-        HAL_GPIO_ReadPin(
-            USER_BUTTON_GPIO_Port,
-            USER_BUTTON_Pin) == GPIO_PIN_SET;
-
-    uint32_t now = osKernelGetTickCount();
-
-    if (raw != button_raw)
-    {
-        button_raw = raw;
-        button_changed = now;
-    }
-
-    if ((raw != button_stable) &&
-        ((uint32_t)(now - button_changed) >=
-         app_user_ticks(APP_USER_DEBOUNCE_MS)))
-    {
-        button_stable = raw;
-
-        return raw;
-    }
-
-    return false;
+        APP_USER_LED_ON);
 }
 
 /* Queue acceptance is not a confirmation of over-the-air delivery. */
@@ -461,19 +438,43 @@ static void app_user_receive(void)
 }
 
 /**
- * @brief Acquire and transmit the local digital input image.
+ * @brief Monitor and report changes in the local digital input image.
  *
  * @details
- * A debounced user button event triggers acquisition of the latest
- * digital input image and its transmission to the coordinator.
+ * The latest valid digital input image is retrieved through the
+ * non-blocking app_din_read() public API.
+ *
+ * The first valid image is transmitted to establish the initial
+ * synchronization between the digital inputs and outputs.
+ *
+ * Subsequent reports are generated only when the current image
+ * differs from the last successfully queued image.
+ *
+ * The complete eight-bit input image is transmitted on each report.
+ *
+ * Transient acquisition states are ignored and retried during the
+ * next application task iteration.
+ *
+ * The stored image is updated only after all logical frame bytes
+ * have been accepted by the radio transmission queue.
  */
-static void app_user_on_button(void)
+static void app_user_poll_din(void)
 {
     uint8_t image;
 
     app_din_status_t status;
 
     status = app_din_read(&image);
+
+    /*
+     * The digital input service may not have acquired its first
+     * valid image or its data mutex may be temporarily unavailable.
+     */
+    if ((status == APP_DIN_E_NOT_READY) ||
+        (status == APP_DIN_E_BUSY))
+    {
+        return;
+    }
 
     if (status != APP_DIN_OK)
     {
@@ -482,13 +483,42 @@ static void app_user_on_button(void)
         return;
     }
 
-    printf(
-        "[APP_USER] Local DIN acquired: 0x%02X\r\n",
-        (unsigned int)image);
+    /*
+     * No transmission is required while the input image remains
+     * unchanged.
+     */
+    if (din_reported && (image == din_last_reported))
+    {
+        return;
+    }
 
+    if (!din_reported)
+    {
+        printf(
+            "[APP_USER] Initial DIN image: 0x%02X\r\n",
+            (unsigned int)image);
+    }
+    else
+    {
+        printf(
+            "[APP_USER] Local DIN changed: 0x%02X -> 0x%02X\r\n",
+            (unsigned int)din_last_reported,
+            (unsigned int)image);
+    }
+
+    /*
+     * Report the complete input image to the coordinator.
+     * If queue submission fails, the current image will be
+     * reconsidered during the next polling iteration.
+     */
     if (app_user_send(APP_USER_DIN, image))
     {
-        printf("[APP_USER] DIN report queued\r\n");
+        din_last_reported = image;
+        din_reported = true;
+
+        printf(
+            "[APP_USER] DIN report queued: 0x%02X\r\n",
+            (unsigned int)image);
     }
 }
 
@@ -505,20 +535,24 @@ void app_user_task(void * argument)
 
     /* USER CODE BEGIN app_init */
 
+    /*
+     * Initialize all user LEDs in the inactive state.
+     * The red LED remains disabled throughout the demonstration.
+     */
     HAL_GPIO_WritePin(
         RE_LED_GPIO_Port,
         RE_LED_Pin,
-        GPIO_PIN_SET);
+        APP_USER_LED_OFF);
 
     HAL_GPIO_WritePin(
         YE_LED_GPIO_Port,
         YE_LED_Pin,
-        GPIO_PIN_SET);
+        APP_USER_LED_OFF);
 
     HAL_GPIO_WritePin(
         GR_LED_GPIO_Port,
         GR_LED_Pin,
-        GPIO_PIN_SET);
+        APP_USER_LED_OFF);
 
     printf("\r\n[APP_USER] Device integration demonstration\r\n");
 
@@ -538,18 +572,19 @@ void app_user_task(void * argument)
         app_user_error("Initial DOUT queue", (int)status);
     }
 
-    button_raw =
-        HAL_GPIO_ReadPin(
-            USER_BUTTON_GPIO_Port,
-            USER_BUTTON_Pin) == GPIO_PIN_SET;
+    /*
+     * Force transmission of the first valid digital input image.
+     */
+    din_reported = false;
+    din_last_reported = 0x00u;
 
-    button_stable = button_raw;
-    button_changed = osKernelGetTickCount();
-
+    /*
+     * Turn on the green LED to indicate application readiness.
+     */
     HAL_GPIO_WritePin(
         GR_LED_GPIO_Port,
         GR_LED_Pin,
-        GPIO_PIN_RESET);
+        APP_USER_LED_ON);
 
     printf("[APP_USER] Application ready\r\n");
 
@@ -561,10 +596,7 @@ void app_user_task(void * argument)
 
         app_user_receive();
 
-        if (app_user_button_pressed())
-        {
-            app_user_on_button();
-        }
+        app_user_poll_din();
 
         if (activity &&
             ((uint32_t)(osKernelGetTickCount() - activity_start) >=
@@ -575,7 +607,7 @@ void app_user_task(void * argument)
             HAL_GPIO_WritePin(
                 YE_LED_GPIO_Port,
                 YE_LED_Pin,
-                GPIO_PIN_SET);
+                APP_USER_LED_OFF);
         }
 
         /* USER CODE END app_task */

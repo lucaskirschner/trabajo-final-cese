@@ -29,8 +29,12 @@
  * @brief   Coordinator integration demonstration.
  *
  * @details
- * Receives digital input images from the remote device and returns them
- * as digital output commands.
+ * Receives digital input images automatically reported by the remote
+ * device whenever a change is detected.
+ *
+ * Each received input image is returned to the remote device as a
+ * digital output command, establishing wireless mirroring between
+ * the digital inputs and their corresponding outputs.
  *
  * A local user button requests the remote device to transmit a predefined
  * message through its RS485 interface. Only the command identifier and
@@ -319,8 +323,15 @@ static bool app_user_decode(uint8_t byte, uint8_t *type, uint8_t *data)
  * @brief Process messages received from the remote device.
  *
  * @details
- * A received digital input image is returned to the remote device
+ * The remote device automatically reports its initial digital input
+ * image and subsequent changes.
+ *
+ * Each received digital input image is returned to the remote device
  * as a digital output command.
+ *
+ * The complete eight-bit image is returned without modification,
+ * maintaining a one-to-one correspondence between the digital
+ * inputs and outputs.
  */
 static void app_user_receive(void)
 {
@@ -359,6 +370,10 @@ static void app_user_receive(void)
             "[APP_USER] Remote DIN received: 0x%02X\r\n",
             (unsigned int)data);
 
+        /*
+         * Return the complete input image as an output command.
+         * No local modification of the received image is required.
+         */
         if (app_user_send(APP_USER_DOUT, data))
         {
             printf(
